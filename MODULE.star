@@ -1,6 +1,6 @@
 module_info(
     name = "debian",
-    description = "Wraps Debian's main + contrib + non-free-firmware + non-free package feeds as yoe units, and ships the Debian/glibc-side build toolchain (toolchain-debian-13). All feeds track one release (security/updates are separate suites of that release and not yet supported). The Debian release pinned below MUST match the FROM debian:<release> in containers/toolchain-debian-13/Dockerfile — packages from these feeds are ABI- and signing-key-coupled to the toolchain libc.",
+    description = "Wraps Debian's main + contrib + non-free-firmware + non-free package feeds as yoe units, and ships the Debian/glibc-side build toolchain (toolchain-debian-13). All feeds track one release, including its security and updates suites. The Debian release pinned below MUST match the FROM debian:<release> in containers/toolchain-debian-13/Dockerfile — packages from these feeds are ABI- and signing-key-coupled to the toolchain libc.",
 )
 
 # Each apt_feed() registers a synthetic module named
@@ -20,6 +20,11 @@ module_info(
 # declaring a feed costs one Starlark call and ~12 MB of checked-in
 # Packages text per arch, not 60k+ .star files.
 #
+# Each component also declares the release's security and updates
+# suites as pockets (`extends`): lookups pick the highest version across
+# the three, as apt does, so images get fixes released after the last
+# point release.
+#
 # To refresh the in-tree Packages files from upstream after Debian
 # ships a point release or security update, run `yoe update-feeds` in
 # this module's root. That fetches each feed's InRelease, verifies the
@@ -29,52 +34,36 @@ module_info(
 # (planned) for the full maintainer playbook.
 
 _DEBIAN_MIRROR = "https://deb.debian.org/debian"
+_DEBIAN_SECURITY_MIRROR = "https://security.debian.org/debian-security"
 _DEBIAN_CODENAME = "trixie"
 
-apt_feed(
-    name = "main",
-    distro = "debian",
-    url = _DEBIAN_MIRROR,
-    suite = _DEBIAN_CODENAME,
-    codename = _DEBIAN_CODENAME,
-    component = "main",
-    arches = ["amd64", "arm64"],
-    index = "feeds/main",
-    keyring = "keys/debian-archive-keyring.gpg",
-)
+def _component(component):
+    apt_feed(
+        name = component,
+        distro = "debian",
+        url = _DEBIAN_MIRROR,
+        suite = _DEBIAN_CODENAME,
+        codename = _DEBIAN_CODENAME,
+        component = component,
+        arches = ["amd64", "arm64"],
+        index = "feeds/" + component,
+        keyring = "keys/debian-archive-keyring.gpg",
+    )
+    for pocket, url in [("security", _DEBIAN_SECURITY_MIRROR), ("updates", _DEBIAN_MIRROR)]:
+        apt_feed(
+            name = component + "-" + pocket,
+            distro = "debian",
+            url = url,
+            suite = _DEBIAN_CODENAME + "-" + pocket,
+            codename = _DEBIAN_CODENAME,
+            component = component,
+            arches = ["amd64", "arm64"],
+            index = "feeds/" + component + "-" + pocket,
+            keyring = "keys/debian-archive-keyring.gpg",
+            extends = component,
+        )
 
-apt_feed(
-    name = "contrib",
-    distro = "debian",
-    url = _DEBIAN_MIRROR,
-    suite = _DEBIAN_CODENAME,
-    codename = _DEBIAN_CODENAME,
-    component = "contrib",
-    arches = ["amd64", "arm64"],
-    index = "feeds/contrib",
-    keyring = "keys/debian-archive-keyring.gpg",
-)
-
-apt_feed(
-    name = "non-free-firmware",
-    distro = "debian",
-    url = _DEBIAN_MIRROR,
-    suite = _DEBIAN_CODENAME,
-    codename = _DEBIAN_CODENAME,
-    component = "non-free-firmware",
-    arches = ["amd64", "arm64"],
-    index = "feeds/non-free-firmware",
-    keyring = "keys/debian-archive-keyring.gpg",
-)
-
-apt_feed(
-    name = "non-free",
-    distro = "debian",
-    url = _DEBIAN_MIRROR,
-    suite = _DEBIAN_CODENAME,
-    codename = _DEBIAN_CODENAME,
-    component = "non-free",
-    arches = ["amd64", "arm64"],
-    index = "feeds/non-free",
-    keyring = "keys/debian-archive-keyring.gpg",
-)
+_component("main")
+_component("contrib")
+_component("non-free-firmware")
+_component("non-free")
